@@ -40,7 +40,12 @@ let baseArtDp: CGFloat = canvasDp * 0.64
 let iconCanvasPt: CGFloat = 1024
 let iconScale: CGFloat = 1.07
 let iconOffsetPt = (x: 100.0, y: 20.0)
-let artDp: CGFloat = baseArtDp * iconScale
+
+// macOS ends up with leaves spanning ~68% of the tile; on Android the same artwork inside
+// the 72dp mask only reached 64%, which reads smaller next to other launcher icons. 1.12 puts
+// it at ~72% of the visible circle — the macOS proportion, allowing for the rounder mask.
+let androidGrow: CGFloat = 1.12
+let artDp: CGFloat = baseArtDp * iconScale * androidGrow
 
 for (suffix, scale) in densities {
     let px = Int((canvasDp * scale).rounded())
