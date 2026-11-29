@@ -2,6 +2,12 @@
 
 Versions are independent from Android; both apps embed the same Rust core.
 
+## 0.2.1 (2026-11-29)
+
+### Fixes
+
+- The app icon uses the adjusted Icon Composer file: the tree is larger and sits further right, so the tile fills more of the dock.
+
 ## 0.2.0 (2026-11-25)
 
 ### Features

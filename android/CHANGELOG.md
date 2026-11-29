@@ -2,6 +2,12 @@
 
 Versions are independent from macOS; both apps embed the same Rust core.
 
+## 0.2.1 (2026-11-29)
+
+### Fixes
+
+- The launcher icon follows the Icon Composer transform: 1.07x, pushed right and down, so it matches the macOS icon.
+
 ## 0.2.0 (2026-11-25)
 
 ### Features
