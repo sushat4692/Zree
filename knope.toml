@@ -24,6 +24,12 @@ help_text = "Bump the packages named by the pending change files, write CHANGELO
 [[workflows.steps]]
 type = "PrepareRelease"
 
+# PrepareRelease only stages the new version and changelog; the tag has to point at a commit
+# that contains them, so commit before releasing.
+[[workflows.steps]]
+type = "Command"
+command = 'git commit -m "chore: release $version"'
+
 [[workflows.steps]]
 type = "Release"
 
