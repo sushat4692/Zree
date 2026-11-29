@@ -26,10 +26,10 @@
           "image-name" : "知識の木ネットワークアイコン.png",
           "name" : "知識の木ネットワークアイコン",
           "position" : {
-            "scale" : 0.8,
+            "scale" : 1.0700000000000003,
             "translation-in-points" : [
-              0,
-              0
+              100,
+              20
             ]
           }
         }
