@@ -32,7 +32,15 @@ let canvasDp: CGFloat = 108
 // icon.json scales the layer to 0.8, but inside Android's 108dp canvas that made
 // the tree read too large next to other launcher icons; 0.64 of the canvas puts it
 // at roughly 80% of that, comfortably inside the 72dp safe zone.
-let artDp: CGFloat = canvasDp * 0.64
+let baseArtDp: CGFloat = canvasDp * 0.64
+
+// Follow the Icon Composer transform so both platforms look the same: the layer is drawn at
+// 1.07x and pushed 100pt right / 20pt down on its 1024pt canvas. The same fractions of the
+// Android canvas keep the relationship (and, like on macOS, let the art run past the edge).
+let iconCanvasPt: CGFloat = 1024
+let iconScale: CGFloat = 1.07
+let iconOffsetPt = (x: 100.0, y: 20.0)
+let artDp: CGFloat = baseArtDp * iconScale
 
 for (suffix, scale) in densities {
     let px = Int((canvasDp * scale).rounded())
@@ -51,7 +59,15 @@ for (suffix, scale) in densities {
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     NSGraphicsContext.current?.imageInterpolation = .high
 
-    let rect = NSRect(x: (CGFloat(px) - art) / 2, y: (CGFloat(px) - art) / 2, width: art, height: art)
+    // AppKit counts y upwards, the icon file downwards
+    let dx = CGFloat(iconOffsetPt.x) / iconCanvasPt * canvasDp * scale
+    let dy = CGFloat(iconOffsetPt.y) / iconCanvasPt * canvasDp * scale
+    let rect = NSRect(
+        x: (CGFloat(px) - art) / 2 + dx,
+        y: (CGFloat(px) - art) / 2 - dy,
+        width: art,
+        height: art
+    )
     image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
 
     NSGraphicsContext.restoreGraphicsState()
