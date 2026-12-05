@@ -6,11 +6,11 @@ resolver = "2"
 # (libgit2, OpenSSL) and from incremental artefacts.
 [profile.dev]
 debug = 0
-incremental = false
+incremental = true
 
 [profile.test]
 debug = 0
-incremental = false
+incremental = true
 
 [profile.release]
 debug = false

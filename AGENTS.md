@@ -87,9 +87,20 @@ the snapshot are not trustworthy — geometry is.
 ## Disk
 
 `./scripts/disk.sh [report|clean|clean-all]` reports the sizes and removes what can be
-rebuilt. The Cargo profiles keep `debug = 0`, `incremental = false` and `strip = "debuginfo"`,
-and `sync-core.sh` runs `strip -x` on the static library (39 MB → 22 MB). Whatever you do,
-`target/` is never committed.
+rebuilt. The Cargo profiles keep `debug = 0` and `strip = "debuginfo"`; `release` also turns
+incremental off, while `dev`/`test` keep it on: a one-line change then re-tests in 1.3 s
+instead of 3.3 s, for about 50 MB of `target/debug`. `sync-core.sh` runs `strip -x` on the
+static library (39 MB → 22 MB). Whatever you do, `target/` is never committed.
+
+Measured loop times (Apple silicon, warm caches):
+
+| change | command | time |
+|---|---|---|
+| core logic | `cargo test -p zree-core --lib` | 1.3 s |
+| core → both apps | `./macos/scripts/sync-core.sh` | 68 s |
+| macOS UI (iterate) | `swift build --package-path macos` | 15 s |
+| macOS UI (package) | `swift build -c release` | 42 s |
+| Android UI | `./gradlew :app:assembleDebug` | 10 s |
 
 ## Versions
 
