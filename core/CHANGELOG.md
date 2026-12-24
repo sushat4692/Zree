@@ -3,6 +3,12 @@
 The Rust core is compiled into both apps. Its version is independent of theirs; every build
 records the core it bundled, so a misbehaving build can be traced back to a core release.
 
+## 0.2.2 (2026-12-24)
+
+### Features
+
+- MCP: `rename_note` changes a note's title (its file name) and refuses to overwrite another note.
+
 ## 0.2.1 (2026-12-24)
 
 ### Features

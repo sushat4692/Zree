@@ -2,6 +2,12 @@
 
 Versions are independent from Android; both apps embed the same Rust core.
 
+## 0.2.3 (2026-12-24)
+
+### Features
+
+- MCP: `rename_note` changes a note's title (its file name) and refuses to overwrite another note.
+
 ## 0.2.2 (2026-12-24)
 
 ### Features
