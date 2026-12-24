@@ -12,7 +12,12 @@ struct Client {
 
 impl Client {
     fn start(vault: &std::path::Path) -> Self {
+        Self::start_with(vault, &[])
+    }
+
+    fn start_with(vault: &std::path::Path, extra: &[&str]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_zree-mcp"))
+            .args(extra)
             .arg(vault)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -186,4 +191,101 @@ fn sees_notes_added_after_the_server_started() {
     assert_eq!(after["count"], 3, "the index is rebuilt when the vault changes");
     let found = text_of(&client.call(3, "search_notes", json!({ "query": "あとから" })));
     assert_eq!(found["notes"][0]["id"], "あとから.md");
+}
+
+#[test]
+fn write_tools_are_hidden_and_refused_unless_enabled() {
+    let dir = fixture();
+    let mut client = Client::start(dir.path());
+
+    client.send(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
+    let names: Vec<String> = client.recv()["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(names.len(), 6);
+    assert!(!names.iter().any(|n| n == "create_note"));
+
+    let refused = client.call(2, "create_note", json!({ "title": "x", "body": "y" }));
+    assert_eq!(refused["result"]["isError"], true);
+    assert!(refused["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("--allow-write"));
+    assert!(!dir.path().join("x.md").exists());
+}
+
+#[test]
+fn write_mode_creates_appends_updates_and_adds_tags() {
+    let dir = fixture();
+    let mut client = Client::start_with(dir.path(), &["--allow-write"]);
+
+    client.send(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
+    let names: Vec<String> = client.recv()["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(names.len(), 10);
+    assert!(names.contains(&"create_note".to_string()));
+
+    let created = text_of(&client.call(2, "create_note", json!({
+        "title": "新規メモ 261229",
+        "body": "最初の行。\n"
+    })));
+    assert_eq!(created["id"], "新規メモ 261229.md");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("新規メモ 261229.md")).unwrap(),
+        "最初の行。\n"
+    );
+
+    // a second note with the same title gets a suffix instead of overwriting
+    let second = text_of(&client.call(3, "create_note", json!({ "title": "新規メモ 261229", "body": "別" })));
+    assert_eq!(second["id"], "新規メモ 261229 2.md");
+
+    let appended = text_of(&client.call(4, "append_note", json!({
+        "id": "新規メモ 261229", "text": "追記。\n"
+    })));
+    assert_eq!(appended["bytes"], "最初の行。\n追記。\n".len() as u64);
+
+    // update refuses when the note changed since the caller read it
+    let stale = client.call(5, "update_note", json!({
+        "id": "新規メモ 261229", "body": "置き換え", "base_body": "最初の行。\n"
+    }));
+    assert_eq!(stale["result"]["isError"], true);
+    assert!(stale["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("changed since base_body"));
+
+    let updated = text_of(&client.call(6, "update_note", json!({
+        "id": "新規メモ 261229", "body": "置き換え\n", "base_body": "最初の行。\n追記。\n"
+    })));
+    assert_eq!(updated["bytes"], "置き換え\n".len() as u64);
+
+    // tags go onto the first line; applying twice is a no-op
+    let tagged = text_of(&client.call(7, "apply_tags", json!({
+        "id": "新規メモ 261229", "tags": ["@お客様打合せ", "Formosa様"]
+    })));
+    assert_eq!(tagged["changed"], true);
+    let tags: Vec<&str> = tagged["tags"].as_array().unwrap().iter().map(|t| t.as_str().unwrap()).collect();
+    assert_eq!(tags, ["お客様打合せ", "Formosa様"]);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("新規メモ 261229.md")).unwrap(),
+        "@お客様打合せ @Formosa様\n置き換え\n"
+    );
+
+    let again = text_of(&client.call(8, "apply_tags", json!({
+        "id": "新規メモ 261229", "tags": ["お客様打合せ"]
+    })));
+    assert_eq!(again["changed"], false);
+
+    // the read tools see what was written
+    let read = text_of(&client.call(9, "read_note", json!({ "id": "新規メモ 261229" })));
+    assert_eq!(read["body"], "@お客様打合せ @Formosa様\n置き換え\n");
+    let found = text_of(&client.call(10, "search_notes", json!({ "query": "置き換え" })));
+    assert_eq!(found["count"], 1);
 }

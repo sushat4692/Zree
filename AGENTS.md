@@ -105,9 +105,13 @@ Measured loop times (Apple silicon, warm caches):
 ## MCP (local, read-only)
 
 `zree-mcp <vault>` (or `ZREE_VAULT=<vault>`) is a stdio MCP server over the same core, bundled
-at `Zree.app/Contents/MacOS/zree-mcp`. Tools: `search_notes`, `list_notes`, `read_note`,
-`outline`, `list_tags`, `suggest_tags`. It never writes to the vault, so it is safe to leave
-attached while the app has a note open; the index is rebuilt when files change on disk.
+at `Zree.app/Contents/MacOS/zree-mcp`. Read tools: `search_notes`, `list_notes`, `read_note`,
+`outline`, `list_tags`, `suggest_tags`; the index is rebuilt when files change on disk.
+
+`--allow-write` (or `ZREE_MCP_WRITE=1`) adds `create_note`, `append_note`, `update_note`
+(takes `base_body` to refuse a write when the note moved on) and `apply_tags` (keeps the tag
+line layout). Without the flag those tools are neither listed nor callable. Nothing deletes a
+note; writes are picked up by the app's next sync/refresh.
 
 ```json
 "mcpServers": { "zree": {

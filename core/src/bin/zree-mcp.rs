@@ -1,10 +1,11 @@
 //! Local MCP server for a Zree vault.
 //!
-//!     zree-mcp <vault>          # or ZREE_VAULT=<vault>
+//!     zree-mcp <vault>                  # read-only (or ZREE_VAULT=<vault>)
+//!     zree-mcp --allow-write <vault>    # also create/append/update notes and add tags
 //!
-//! Speaks MCP over stdio (newline-delimited JSON-RPC) and only reads: an AI client can
-//! search, list and open notes, list tags and ask for tag suggestions. Nothing here writes
-//! to the vault, so it is safe to leave attached while the app has a note open.
+//! Speaks MCP over stdio (newline-delimited JSON-RPC). Read tools are always on; write
+//! tools are hidden and refused unless started with `--allow-write` (or ZREE_MCP_WRITE=1).
+//! Writes keep the author's layout (the tag line stays first) and never delete a note.
 //!
 //! Wire it up in an MCP client, e.g. Claude Desktop or Claude Code:
 //!
@@ -30,14 +31,22 @@ struct Server {
     index: Index,
     /// (notes, total bytes, newest mtime) — the vault changed when this moves
     signature: (usize, u64, i64),
+    allow_write: bool,
 }
 
 impl Server {
-    fn open(root: String) -> Result<Self, String> {
+    fn open(root: String, allow_write: bool) -> Result<Self, String> {
         let vault = Vault::open(&root).map_err(|e| format!("cannot open {root}: {e}"))?;
         let index = Index::build(&vault).map_err(|e| format!("cannot index {root}: {e}"))?;
         let signature = signature(&vault)?;
-        Ok(Server { root, vault, index, signature })
+        Ok(Server { root, vault, index, signature, allow_write })
+    }
+
+    /// Rebuild immediately after a write so the next tool sees it.
+    fn reload(&mut self) -> Result<(), String> {
+        self.index = Index::build(&self.vault).map_err(|e| e.to_string())?;
+        self.signature = signature(&self.vault)?;
+        Ok(())
     }
 
     /// Rebuild the index when files were written behind our back (the app edits, a pull).
@@ -114,9 +123,62 @@ fn arg_offset(args: &Value, key: &str) -> usize {
     args.get(key).and_then(Value::as_u64).unwrap_or(0) as usize
 }
 
-fn tool_definitions() -> Value {
-    json!([
-        {
+fn write_tool_definitions() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "create_note",
+            "description": "Create a new note. The title becomes the file name (sanitised); without one it is dated 'Untitled YYMMDD-HHMM'. A collision gets a ' 2' suffix.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string" },
+                    "body": { "type": "string", "description": "Markdown body; tags go on the first line as @tag" }
+                }
+            }
+        }),
+        json!({
+            "name": "append_note",
+            "description": "Append text to the end of a note, adding a newline first if needed. The note's existing content is left alone.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "text": { "type": "string" }
+                },
+                "required": ["id", "text"]
+            }
+        }),
+        json!({
+            "name": "update_note",
+            "description": "Replace a note's whole body. Pass `base_body` (the body you read) to refuse the write if the note changed since; omit it only when you mean to overwrite.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "body": { "type": "string" },
+                    "base_body": { "type": "string", "description": "the body previously returned by read_note" }
+                },
+                "required": ["id", "body"]
+            }
+        }),
+        json!({
+            "name": "apply_tags",
+            "description": "Add tags to a note's first line, keeping its layout and trailing spaces. Existing tags are never removed or rewritten; tags already present are skipped.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "tags": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["id", "tags"]
+            }
+        }),
+    ]
+}
+
+fn read_tool_definitions() -> Vec<Value> {
+    vec![
+        json!({
             "name": "search_notes",
             "description": "Search notes by text and/or tags. Matching is NFKC-normalised substring (Japanese has no word boundaries); every term must match. Empty query with no tags lists everything.",
             "inputSchema": {
@@ -127,8 +189,8 @@ fn tool_definitions() -> Value {
                     "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 20 }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "list_notes",
             "description": "List notes in a given order.",
             "inputSchema": {
@@ -139,8 +201,8 @@ fn tool_definitions() -> Value {
                     "offset": { "type": "integer", "minimum": 0, "default": 0 }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "read_note",
             "description": "Read one note: full Markdown body, tags and timestamps. `id` is the vault-relative path; the .md suffix is optional.",
             "inputSchema": {
@@ -148,8 +210,8 @@ fn tool_definitions() -> Value {
                 "properties": { "id": { "type": "string" } },
                 "required": ["id"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "outline",
             "description": "Headings of a note, as an outline.",
             "inputSchema": {
@@ -157,13 +219,13 @@ fn tool_definitions() -> Value {
                 "properties": { "id": { "type": "string" } },
                 "required": ["id"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "list_tags",
             "description": "Tags in the vault with the number of notes carrying each, most used first.",
             "inputSchema": { "type": "object", "properties": {} }
-        },
-        {
+        }),
+        json!({
             "name": "suggest_tags",
             "description": "Tag suggestions for a note, from the vault's own structure (title words, customer names, sibling notes, co-occurrence). tier 1 is the measured high-precision set; nothing is applied.",
             "inputSchema": {
@@ -174,12 +236,29 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["id"]
             }
-        }
-    ])
+        }),
+    ]
+}
+
+fn tool_definitions(allow_write: bool) -> Value {
+    let mut tools = read_tool_definitions();
+    if allow_write {
+        tools.extend(write_tool_definitions());
+    }
+    Value::Array(tools)
 }
 
 fn call_tool(server: &mut Server, name: &str, args: &Value) -> Result<Value, String> {
     match name {
+        "create_note" | "append_note" | "update_note" | "apply_tags" => {
+            if !server.allow_write {
+                return Err(
+                    "write tools are disabled: start zree-mcp with --allow-write (or ZREE_MCP_WRITE=1)"
+                        .into(),
+                );
+            }
+            call_write_tool(server, name, args)
+        }
         "search_notes" => {
             let query = arg_str(args, "query").unwrap_or("");
             let tags: Vec<String> = args
@@ -293,6 +372,93 @@ fn call_tool(server: &mut Server, name: &str, args: &Value) -> Result<Value, Str
     }
 }
 
+fn call_write_tool(server: &mut Server, name: &str, args: &Value) -> Result<Value, String> {
+    let result = match name {
+        "create_note" => {
+            let title = arg_str(args, "title");
+            let body = arg_str(args, "body").unwrap_or("");
+            let meta = server.vault.create(title, body).map_err(|e| e.to_string())?;
+            json!({
+                "id": meta.id,
+                "title": meta.title,
+                "bytes": meta.bytes,
+                "updatedAt": iso(meta.mtime_ms),
+            })
+        }
+        "append_note" => {
+            let id = resolve_id(&server.vault, arg_str(args, "id").ok_or("id is required")?)?;
+            let text = arg_str(args, "text").ok_or("text is required")?;
+            let current = server.vault.read(&id).map_err(|e| e.to_string())?;
+            let mut next = current;
+            if !next.is_empty() && !next.ends_with('\n') {
+                next.push('\n');
+            }
+            next.push_str(text);
+            let meta = server.vault.write(&id, &next).map_err(|e| e.to_string())?;
+            json!({
+                "id": meta.id,
+                "title": meta.title,
+                "bytes": meta.bytes,
+                "updatedAt": iso(meta.mtime_ms),
+            })
+        }
+        "update_note" => {
+            let id = resolve_id(&server.vault, arg_str(args, "id").ok_or("id is required")?)?;
+            let body = arg_str(args, "body").ok_or("body is required")?;
+            let current = server.vault.read(&id).map_err(|e| e.to_string())?;
+            if let Some(base) = arg_str(args, "base_body") {
+                if base != current {
+                    return Err(format!(
+                        "{id} changed since base_body was read; call read_note and retry with the current body"
+                    ));
+                }
+            }
+            let meta = server.vault.write(&id, body).map_err(|e| e.to_string())?;
+            json!({
+                "id": meta.id,
+                "title": meta.title,
+                "tags": meta.tags,
+                "bytes": meta.bytes,
+                "updatedAt": iso(meta.mtime_ms),
+            })
+        }
+        "apply_tags" => {
+            let id = resolve_id(&server.vault, arg_str(args, "id").ok_or("id is required")?)?;
+            let tags: Vec<String> = args
+                .get("tags")
+                .and_then(Value::as_array)
+                .ok_or("tags must be an array of strings")?
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+            let current = server.vault.read(&id).map_err(|e| e.to_string())?;
+            let updated = suggest::insert_tags(&current, &tags);
+            let changed = updated != current;
+            let meta = if changed {
+                server.vault.write(&id, &updated).map_err(|e| e.to_string())?
+            } else {
+                let index = server.fresh_index()?;
+                index
+                    .entries
+                    .iter()
+                    .find(|e| e.meta.id == id)
+                    .map(|e| e.meta.clone())
+                    .ok_or_else(|| format!("note not found: {id}"))?
+            };
+            json!({
+                "id": meta.id,
+                "changed": changed,
+                "tags": meta.tags,
+                "updatedAt": iso(meta.mtime_ms),
+            })
+        }
+        other => return Err(format!("unknown tool: {other}")),
+    };
+    server.reload()?;
+    Ok(result)
+}
+
 fn handle(server: &mut Server, request: &Value) -> Option<Value> {
     let id = request.get("id").cloned();
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
@@ -315,15 +481,25 @@ fn handle(server: &mut Server, request: &Value) -> Option<Value> {
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "zree", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": format!(
-                    "Read-only access to the Zree vault at {}. Search with search_notes, then read_note; \
-                     list_tags and suggest_tags show the tagging. Nothing here modifies notes.",
-                    server.root
-                ),
+                "instructions": if server.allow_write {
+                    format!(
+                        "Access to the Zree vault at {}. Search with search_notes, then read_note; \
+                         list_tags and suggest_tags show the tagging. Write tools are enabled: prefer \
+                         apply_tags over rewriting a body, append_note over update_note, and pass \
+                         base_body to update_note when you do rewrite. Nothing deletes a note.",
+                        server.root
+                    )
+                } else {
+                    format!(
+                        "Read-only access to the Zree vault at {}. Search with search_notes, then read_note; \
+                         list_tags and suggest_tags show the tagging. Nothing here modifies notes.",
+                        server.root
+                    )
+                },
             }))
         }
         "ping" => reply(json!({})),
-        "tools/list" => reply(json!({ "tools": tool_definitions() })),
+        "tools/list" => reply(json!({ "tools": tool_definitions(server.allow_write) })),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
@@ -348,24 +524,28 @@ fn handle(server: &mut Server, request: &Value) -> Option<Value> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        eprintln!("usage: zree-mcp <vault>   (or ZREE_VAULT=<vault>)");
-        eprintln!("Read-only MCP server over stdio for a Zree vault.");
+        eprintln!("usage: zree-mcp [--allow-write] <vault>   (or ZREE_VAULT=<vault>)");
+        eprintln!("MCP server over stdio for a Zree vault. Read tools only, unless --allow-write");
+        eprintln!("(or ZREE_MCP_WRITE=1) enables create_note / append_note / update_note / apply_tags.");
         std::process::exit(0);
     }
     if args.iter().any(|a| a == "-V" || a == "--version") {
         println!("{}", env!("CARGO_PKG_VERSION"));
         std::process::exit(0);
     }
+    let allow_write = args.iter().any(|a| a == "--allow-write")
+        || std::env::var("ZREE_MCP_WRITE").map(|v| v == "1" || v == "true").unwrap_or(false);
     let root = args
-        .first()
+        .iter()
+        .find(|a| !a.starts_with('-'))
         .cloned()
         .or_else(|| std::env::var("ZREE_VAULT").ok())
         .unwrap_or_else(|| {
-            eprintln!("usage: zree-mcp <vault>   (or ZREE_VAULT=<vault>)");
+            eprintln!("usage: zree-mcp [--allow-write] <vault>   (or ZREE_VAULT=<vault>)");
             std::process::exit(2);
         });
 
-    let mut server = match Server::open(root) {
+    let mut server = match Server::open(root, allow_write) {
         Ok(s) => s,
         Err(message) => {
             eprintln!("zree-mcp: {message}");
