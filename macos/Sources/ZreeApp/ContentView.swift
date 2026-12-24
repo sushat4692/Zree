@@ -469,8 +469,15 @@ struct WindowChrome: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView(frame: .zero)
-        DispatchQueue.main.async {
-            guard let window = view.window else { return }
+        // The window is not attached at the first main-queue turn; giving up here skipped
+        // the chrome setup (and the snapshot) depending on how fast the app launched.
+        func attach(_ attempt: Int) {
+            guard let window = view.window else {
+                if attempt < 20 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { attach(attempt + 1) }
+                }
+                return
+            }
 
             // no title bar text, no traffic lights
             window.titlebarAppearsTransparent = true
@@ -498,6 +505,7 @@ struct WindowChrome: NSViewRepresentable {
                 }
             }
         }
+        DispatchQueue.main.async { attach(0) }
         return view
     }
 

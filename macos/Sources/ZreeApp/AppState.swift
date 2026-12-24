@@ -190,7 +190,9 @@ final class AppState {
             errorMessage = nil
             setupGit()
             refreshAll()
-            backfillCreatedTimes()
+            if !headless {
+                backfillCreatedTimes()
+            }
             // headless verification: ZREE_NOTE=<id> opens that note instead of the last one
             if let wanted = ProcessInfo.processInfo.environment["ZREE_NOTE"],
                rows.contains(where: { $0.id == wanted }) {
@@ -209,8 +211,10 @@ final class AppState {
             } else if let first = rows.first {
                 select(first.id)
             }
-            autoPullOnOpen()
-            restartAutoSync()
+            if !headless {
+                autoPullOnOpen()
+                restartAutoSync()
+            }
         } catch {
             errorMessage = describe(error)
         }
@@ -444,24 +448,37 @@ final class AppState {
 
     // MARK: - Git
 
+    /// A `ZREE_SNAPSHOT` run is a read-through of the window: no keychain prompt, no git,
+    /// no autosync, so it is safe to point at a live vault.
+    private var headless: Bool {
+        ProcessInfo.processInfo.environment["ZREE_SNAPSHOT"] != nil
+    }
+
     func setupGit() {
-        guard let vaultPath else {
+        guard let vaultPath, !headless else {
             git = nil
             gitStatus = nil
+            remoteDraft = ""
+            tokenDraft = ""
+            return
+        }
+        // Keychain access is only needed for a repository (and prompts again whenever the
+        // ad-hoc build changes), so a plain folder never touches it.
+        guard isGitRepo(root: vaultPath) else {
+            git = nil
+            gitStatus = nil
+            remoteDraft = ""
+            tokenDraft = ""
             return
         }
         let token = Keychain.migrateFromDefaults(defaults, defaultsKey: Keys.token, account: Keys.token)
-        if isGitRepo(root: vaultPath) {
-            git = try? GitRepo.open(
-                root: vaultPath,
-                username: defaults.string(forKey: Keys.username),
-                token: token
-            )
-        } else {
-            git = nil
-        }
+        git = try? GitRepo.open(
+            root: vaultPath,
+            username: defaults.string(forKey: Keys.username),
+            token: token
+        )
         remoteDraft = git?.remoteUrl() ?? ""
-        tokenDraft = Keychain.get(Keys.token) ?? ""
+        tokenDraft = token ?? ""
         refreshGitStatus()
     }
 
