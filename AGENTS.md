@@ -102,6 +102,23 @@ Measured loop times (Apple silicon, warm caches):
 | macOS UI (package) | `swift build -c release` | 42 s |
 | Android UI | `./gradlew :app:assembleDebug` | 10 s |
 
+## MCP (local, read-only)
+
+`zree-mcp <vault>` (or `ZREE_VAULT=<vault>`) is a stdio MCP server over the same core, bundled
+at `Zree.app/Contents/MacOS/zree-mcp`. Tools: `search_notes`, `list_notes`, `read_note`,
+`outline`, `list_tags`, `suggest_tags`. It never writes to the vault, so it is safe to leave
+attached while the app has a note open; the index is rebuilt when files change on disk.
+
+```json
+"mcpServers": { "zree": {
+  "command": "/Applications/Zree.app/Contents/MacOS/zree-mcp",
+  "args": ["/path/to/vault"]
+} }
+```
+
+`cargo test -p zree-core --test mcp` drives the binary over stdio the way a client would.
+Android does not build the binary (`build-core.sh --lib`); it is macOS only for now.
+
 ## Versions
 
 Per platform, because the two apps ship separately:

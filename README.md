@@ -21,6 +21,10 @@ Tags are written `@tag` (`#` stays the heading marker). Migration from `#tag`:
 
 Connections are made by **tags first, standard Markdown links second**. `[[wikilink]]` syntax is not used.
 
+**Local MCP**: `zree-mcp <vault>` (bundled in `Zree.app/Contents/MacOS/`) is a read-only
+MCP server over stdio — search, list, read notes, list tags and ask for tag suggestions
+from an AI client without sending anything off the machine.
+
 Identifier: `im.sush.zree`
 
 ## Layout

@@ -30,7 +30,7 @@ export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-z,max-page-size=16384 -C link-
 
 echo "==> ndk: $NDK"
 echo "==> cargo build --release --target $TARGET"
-cargo build --release --target "$TARGET" -p zree-core
+cargo build --release --target "$TARGET" -p zree-core --lib
 
 OUT="android/app/src/main/jniLibs/$ABI"
 mkdir -p "$OUT"

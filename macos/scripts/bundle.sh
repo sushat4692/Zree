@@ -14,6 +14,10 @@ APP="$PWD/build/Zree.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp macos/.build/release/Zree "$APP/Contents/MacOS/Zree"
+# the local MCP server ships with the app so an AI client can point at a stable path
+if [ -x target/release/zree-mcp ]; then
+  cp target/release/zree-mcp "$APP/Contents/MacOS/zree-mcp"
+fi
 cp macos/Resources/Info.plist "$APP/Contents/Info.plist"
 
 # The version lives in macos/VERSION so the release tooling and the bundle cannot disagree.
@@ -38,6 +42,8 @@ if [ -d macos/Resources/Zree.icon ]; then
 fi
 
 echo "==> codesign (ad-hoc)"
+# nested executables are signed before the bundle that contains them
+[ -f "$APP/Contents/MacOS/zree-mcp" ] && codesign --force --sign - "$APP/Contents/MacOS/zree-mcp" 2>&1 | tail -1
 codesign --force --sign - "$APP" 2>&1 | tail -2
 
 echo "built: $APP"
