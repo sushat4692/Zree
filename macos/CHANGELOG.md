@@ -2,6 +2,15 @@
 
 Versions are independent from Android; both apps embed the same Rust core.
 
+## 0.2.2 (2026-12-24)
+
+### Features
+
+#### Local MCP server over stdio (`zree-mcp`), bundled in Zree.app.
+
+Search, list and read notes, outline, list tags and suggest tags; with `--allow-write`
+also create, append, update notes and add tags.
+
 ## 0.2.1 (2026-11-29)
 
 ### Fixes

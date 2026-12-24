@@ -3,6 +3,15 @@
 The Rust core is compiled into both apps. Its version is independent of theirs; every build
 records the core it bundled, so a misbehaving build can be traced back to a core release.
 
+## 0.2.1 (2026-12-24)
+
+### Features
+
+#### Local MCP server over stdio (`zree-mcp`), bundled in Zree.app.
+
+Search, list and read notes, outline, list tags and suggest tags; with `--allow-write`
+also create, append, update notes and add tags.
+
 ## 0.2.0 (2026-11-25)
 
 ### Features
