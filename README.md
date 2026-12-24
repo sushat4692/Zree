@@ -23,8 +23,8 @@ Connections are made by **tags first, standard Markdown links second**. `[[wikil
 
 **Local MCP**: `zree-mcp <vault>` (bundled in `Zree.app/Contents/MacOS/`) is an MCP server
 over stdio — search, list, read notes, list tags and ask for tag suggestions from an AI
-client without sending anything off the machine. `--allow-write` adds create/append/update
-and adding tags (nothing deletes).
+client without sending anything off the machine. `--allow-write` adds create/append/update,
+rename and adding tags (nothing deletes).
 
 Identifier: `im.sush.zree`
 

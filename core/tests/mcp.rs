@@ -229,8 +229,9 @@ fn write_mode_creates_appends_updates_and_adds_tags() {
         .iter()
         .map(|t| t["name"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(names.len(), 10);
+    assert_eq!(names.len(), 11);
     assert!(names.contains(&"create_note".to_string()));
+    assert!(names.contains(&"rename_note".to_string()));
 
     let created = text_of(&client.call(2, "create_note", json!({
         "title": "新規メモ 261229",
@@ -283,9 +284,31 @@ fn write_mode_creates_appends_updates_and_adds_tags() {
     })));
     assert_eq!(again["changed"], false);
 
+    // renaming moves the file; the old id is gone and the new one works
+    let renamed = text_of(&client.call(9, "rename_note", json!({
+        "id": "新規メモ 261229", "title": "改名メモ 261229"
+    })));
+    assert_eq!(renamed["id"], "改名メモ 261229.md");
+    assert_eq!(renamed["previous_id"], "新規メモ 261229.md");
+    assert_eq!(renamed["renamed"], true);
+    assert!(!dir.path().join("新規メモ 261229.md").exists());
+    let gone = client.call(90, "read_note", json!({ "id": "新規メモ 261229" }));
+    assert_eq!(gone["result"]["isError"], true);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("改名メモ 261229.md")).unwrap(),
+        "@お客様打合せ @Formosa様\n置き換え\n"
+    );
+
+    // it refuses to overwrite an existing note
+    let clash = client.call(91, "rename_note", json!({
+        "id": "改名メモ 261229", "title": "AI活用"
+    }));
+    assert_eq!(clash["result"]["isError"], true);
+    assert!(dir.path().join("改名メモ 261229.md").exists());
+
     // the read tools see what was written
-    let read = text_of(&client.call(9, "read_note", json!({ "id": "新規メモ 261229" })));
+    let read = text_of(&client.call(10, "read_note", json!({ "id": "改名メモ 261229" })));
     assert_eq!(read["body"], "@お客様打合せ @Formosa様\n置き換え\n");
-    let found = text_of(&client.call(10, "search_notes", json!({ "query": "置き換え" })));
+    let found = text_of(&client.call(11, "search_notes", json!({ "query": "置き換え" })));
     assert_eq!(found["count"], 1);
 }

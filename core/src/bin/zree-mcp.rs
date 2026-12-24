@@ -162,6 +162,18 @@ fn write_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "rename_note",
+            "description": "Rename a note (its title is its file name). Refuses to overwrite an existing note; returns the new id, which replaces the old one.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "title": { "type": "string", "description": "new title without .md" }
+                },
+                "required": ["id", "title"]
+            }
+        }),
+        json!({
             "name": "apply_tags",
             "description": "Add tags to a note's first line, keeping its layout and trailing spaces. Existing tags are never removed or rewritten; tags already present are skipped.",
             "inputSchema": {
@@ -250,7 +262,7 @@ fn tool_definitions(allow_write: bool) -> Value {
 
 fn call_tool(server: &mut Server, name: &str, args: &Value) -> Result<Value, String> {
     match name {
-        "create_note" | "append_note" | "update_note" | "apply_tags" => {
+        "create_note" | "append_note" | "update_note" | "rename_note" | "apply_tags" => {
             if !server.allow_write {
                 return Err(
                     "write tools are disabled: start zree-mcp with --allow-write (or ZREE_MCP_WRITE=1)"
@@ -419,6 +431,19 @@ fn call_write_tool(server: &mut Server, name: &str, args: &Value) -> Result<Valu
                 "title": meta.title,
                 "tags": meta.tags,
                 "bytes": meta.bytes,
+                "updatedAt": iso(meta.mtime_ms),
+            })
+        }
+        "rename_note" => {
+            let id = resolve_id(&server.vault, arg_str(args, "id").ok_or("id is required")?)?;
+            let title = arg_str(args, "title").ok_or("title is required")?;
+            let meta = server.vault.rename(&id, title).map_err(|e| e.to_string())?;
+            json!({
+                "id": meta.id,
+                "previous_id": id,
+                "renamed": meta.id != id,
+                "title": meta.title,
+                "tags": meta.tags,
                 "updatedAt": iso(meta.mtime_ms),
             })
         }

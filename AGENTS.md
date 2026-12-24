@@ -109,8 +109,8 @@ at `Zree.app/Contents/MacOS/zree-mcp`. Read tools: `search_notes`, `list_notes`,
 `outline`, `list_tags`, `suggest_tags`; the index is rebuilt when files change on disk.
 
 `--allow-write` (or `ZREE_MCP_WRITE=1`) adds `create_note`, `append_note`, `update_note`
-(takes `base_body` to refuse a write when the note moved on) and `apply_tags` (keeps the tag
-line layout). Without the flag those tools are neither listed nor callable. Nothing deletes a
+(takes `base_body` to refuse a write when the note moved on), `rename_note` (changes the file
+name/id; refuses to overwrite) and `apply_tags` (keeps the tag line layout). Without the flag those tools are neither listed nor callable. Nothing deletes a
 note; writes are picked up by the app's next sync/refresh.
 
 ```json
